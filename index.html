@@ -20,7 +20,7 @@ header h1{margin:0;font-size:20px;font-weight:600}
 nav{display:flex;gap:4px;padding:8px 24px 0;border-bottom:1px solid var(--line);background:var(--card);overflow-x:auto}
 nav button{border:0;background:none;padding:10px 14px;font:inherit;cursor:pointer;color:var(--mut);border-bottom:3px solid transparent;border-radius:0;white-space:nowrap}
 nav button.on{color:var(--acc);border-color:var(--acc);font-weight:600}
-main{padding:20px 24px;max-width:1500px;margin:0 auto}
+main{padding:20px 24px;max-width:1600px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
 h2{margin:0 0 10px;font-size:17px} h3{margin:16px 0 6px;font-size:15px}
 input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--inp);color:var(--ink);max-width:100%}
@@ -69,6 +69,24 @@ pre{max-height:260px;overflow:auto;background:var(--pre);padding:10px;border-rad
 .pf-no{opacity:.6}
 .pf-more{border-color:#2f855a;border-width:2px}
 .pf-less{border-color:#c2410c;border-width:2px}
+/* Verteilungsübersicht neben dem Plan */
+.planwrap{display:flex;gap:16px;align-items:flex-start;margin-bottom:16px}
+.planmain{flex:1;min-width:0}
+.planmain .card{margin-bottom:0}
+.stats{flex:0 0 300px;width:300px;position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;margin-bottom:0}
+.stats summary{cursor:pointer;font-size:15px}
+.stats table{font-size:13px}
+.stats th,.stats td{padding:4px 6px}
+.stats td.bw{width:70px}
+.sub2{font-size:11px;color:var(--mut)}
+.bar{height:8px;background:var(--hd);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%}
+.sb-ok{background:#2f855a}.sb-lo{background:#3182ce}.sb-hi{background:#dd6b20}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;background:var(--hd)}
+.badge.ok{background:color-mix(in srgb,#2f855a 30%,var(--card))}
+.badge.mid{background:color-mix(in srgb,#d69e2e 35%,var(--card))}
+.badge.bad{background:color-mix(in srgb,#e53e3e 35%,var(--card))}
+@media (max-width:1000px){.planwrap{flex-direction:column}.stats{flex:none;width:100%;position:static;max-height:none}}
 @page{size:A4 landscape;margin:10mm}
 @media print{
  :root[data-theme]{--bg:#fff;--card:#fff;--ink:#000;--mut:#444;--line:#ccc;--hd:#eef2f1;--gl:#555;--bad:#fecaca;--warn:#fde68a;--inp:#fff;color-scheme:light}
@@ -77,6 +95,7 @@ pre{max-height:260px;overflow:auto;background:var(--pre);padding:10px;border-rad
  body{background:#fff;font-size:11px}
  main{padding:0;max-width:none}
  .card{border:0;padding:0;margin:0;border-radius:0}
+ .planwrap{display:block;margin:0}
  .scroll{overflow:visible}
  .pv{display:block}
  .sl{display:block;margin:0;padding:1px 0;background:none!important}
@@ -281,7 +300,11 @@ function dayCount(plan,date){
   for(const k in plan.assign)if(k.startsWith(date+'|')){const p=plan.assign[k].p;c[p]=(c[p]||0)+1;}
   return c;
 }
-function planCounts(plan){const c={};for(const k in plan.assign){const p=plan.assign[k].p;c[p]=(c[p]||0)+1;}return c;}
+function planCounts(plan){
+  const ok=new Set(planDates(plan)),c={};
+  for(const k in plan.assign){if(!ok.has(k.split('|')[0]))continue;const p=plan.assign[k].p;c[p]=(c[p]||0)+1;}
+  return c;
+}
 function freeList(plan,date,pc){
   const cnt=dayCount(plan,date);
   return S.persons.filter(p=>p.aktiv&&!absent(p.id,date)&&!cnt[p.id]&&!hasTask(p.id,date)).sort((a,b)=>(pc[a.id]||0)-(pc[b.id]||0)||byName(a,b));
@@ -294,10 +317,12 @@ function pruneAssign(){
 /* ============ Automatische Einteilung ============ */
 function generate(){
   const plan=curPlan();if(!plan)return;
-  const {schwelle,maxPro}=S.settings,D=S.settings.dienste,st=Number(S.settings.prefStaerke)||0;
+  const {schwelle,maxPro}=S.settings,D=S.settings.dienste;
+  const st=[0,0.5,1.5][Number(S.settings.prefStaerke)||0]||0,sch=Math.max(1,Number(schwelle)||0);
+  const vis=new Set(planDates(plan));
   for(const k of Object.keys(plan.assign))if(!plan.assign[k].lock)delete plan.assign[k];
   const count={};
-  for(const k in plan.assign){const p=plan.assign[k].p;count[p]=(count[p]||0)+1;}
+  for(const k in plan.assign){if(!vis.has(k.split('|')[0]))continue;const p=plan.assign[k].p;count[p]=(count[p]||0)+1;}
   const last={};
   S.plans.filter(p=>p.id!==plan.id).forEach(p=>{for(const k in p.assign){const dt=k.split('|')[0],pid=p.assign[k].p;if(dt<plan.von&&(!last[pid]||dt>last[pid]))last[pid]=dt;}});
   const qual=d=>S.persons.filter(p=>p.aktiv&&p.dienste.includes(d.id)).length;
@@ -313,17 +338,86 @@ function generate(){
         const fresh=c.filter(p=>!today[p.id]);
         if(fresh.length)c=fresh;
         if(maxPro>0){const u=c.filter(p=>(count[p.id]||0)<maxPro);if(u.length)c=u;}
-        const eff=p=>(count[p.id]||0)-st*((p.pref&&p.pref[dn.id])||0);
-        // 1. heute noch nicht eingeteilt, 2. geringste Gesamtwichtigkeit der Programmaufgaben (keine = zuerst),
-        // 3. wenigste Einsätze (gern = zählt weniger, ungern = zählt mehr), 4. am längsten nicht dran gewesen
-        c.sort((a,b)=>(today[a.id]||0)-(today[b.id]||0)||weight(a.id,date)-weight(b.id,date)||eff(a)-eff(b)||(last[a.id]||'').localeCompare(last[b.id]||'')||byName(a,b));
+        // Gleichmäßigkeit zuerst (Einsätze, Präferenz als Zuschlag), eine Aufgabe an dem Tag zählt als bis zu ½ Einsatz extra
+        const sc=p=>(count[p.id]||0)-st*((p.pref&&p.pref[dn.id])||0)+0.5*weight(p.id,date)/sch;
+        c.sort((a,b)=>(today[a.id]||0)-(today[b.id]||0)||sc(a)-sc(b)||weight(a.id,date)-weight(b.id,date)||(last[a.id]||'').localeCompare(last[b.id]||'')||byName(a,b));
         plan.assign[key]={p:c[0].id,lock:false};
         count[c[0].id]=(count[c[0].id]||0)+1;
       }
     }
     for(const k in plan.assign)if(k.startsWith(date+'|'))last[plan.assign[k].p]=date;
   }
+  balancePlan(plan);
   touch(plan);
+}
+/* Ausgleich: verschiebt Einteilungen (auch über Ketten), bis der Unterschied höchstens 1 beträgt (soweit möglich) */
+function balancePlan(plan){
+  const schw=Number(S.settings.schwelle)||0,sch=Math.max(1,schw);
+  const stN=[0,0.5,1.5][Number(S.settings.prefStaerke)||0]||0,gap=stN>=1?3:2;
+  const P=S.persons.filter(p=>p.aktiv),dates=planDates(plan);
+  const av={},cnt={},by={};
+  P.forEach(p=>{cnt[p.id]=0;dates.forEach(d=>{av[p.id+'|'+d]=!absent(p.id,d)&&weight(p.id,d)<=schw;});});
+  dates.forEach(d=>by[d]={});
+  for(const k in plan.assign){
+    const d=k.split('|')[0],pid=plan.assign[k].p;
+    if(!by[d])continue;
+    cnt[pid]=(cnt[pid]||0)+1;by[d][pid]=(by[d][pid]||0)+1;
+  }
+  const can=(p,k)=>{const [d,did]=k.split('|');return !!av[p.id+'|'+d]&&p.dienste.includes(did)&&!by[d][p.id];};
+  const cost=(p,k)=>{const [d,did]=k.split('|');return -((p.pref&&p.pref[did])||0)+0.5*weight(p.id,d)/sch;};
+  const movable=pid=>Object.keys(plan.assign).filter(k=>plan.assign[k].p===pid&&!plan.assign[k].lock&&!!by[k.split('|')[0]]);
+  const move=(k,from,to)=>{
+    const d=k.split('|')[0];
+    plan.assign[k].p=to;
+    cnt[from]=(cnt[from]||0)-1;cnt[to]=(cnt[to]||0)+1;
+    by[d][from]=(by[d][from]||1)-1;by[d][to]=(by[d][to]||0)+1;
+  };
+  // 1. Doppeleinteilungen auflösen, wenn jemand Freies passt
+  for(const d of dates){
+    for(const pid of Object.keys(by[d])){
+      while(by[d][pid]>1){
+        let done=false;
+        const keys=Object.keys(plan.assign).filter(k=>k.startsWith(d+'|')&&plan.assign[k].p===pid&&!plan.assign[k].lock);
+        for(const k of keys){
+          const c=P.filter(p=>p.id!==pid&&can(p,k)).sort((a,b)=>cnt[a.id]-cnt[b.id]||byName(a,b))[0];
+          if(c){move(k,pid,c.id);done=true;break;}
+        }
+        if(!done)break;
+      }
+    }
+  }
+  // 2. Ausgleich: Weg von einer überlasteten Person zur Person mit den wenigsten Einteilungen
+  function findPath(r){
+    const par={},seen=new Set(),q=[];
+    P.forEach(p=>{if(p.id!==r.id&&cnt[p.id]>=cnt[r.id]+gap){seen.add(p.id);par[p.id]=null;q.push(p);}});
+    while(q.length){
+      const a=q.shift(),keys=movable(a.id);
+      for(const b of P){
+        if(seen.has(b.id))continue;
+        let best=null,bc=1e9;
+        for(const k of keys){if(can(b,k)){const c=cost(b,k);if(c<bc){bc=c;best=k;}}}
+        if(!best)continue;
+        seen.add(b.id);par[b.id]={from:a,key:best};
+        if(b.id===r.id){
+          const path=[];let cur=r;
+          while(par[cur.id]){path.unshift({from:par[cur.id].from,to:cur,key:par[cur.id].key});cur=par[cur.id].from;}
+          return path;
+        }
+        q.push(b);
+      }
+    }
+    return null;
+  }
+  let guard=0;
+  while(guard++<500){
+    let done=false;
+    const order=[...P].sort((a,b)=>cnt[a.id]-cnt[b.id]||byName(a,b));
+    for(const r of order){
+      const path=findPath(r);
+      if(path){path.forEach(t=>move(t.key,t.from.id,t.to.id));done=true;break;}
+    }
+    if(!done)break;
+  }
 }
 function warnings(plan){
   const warn=[],info=[],noTask=[];
@@ -379,6 +473,29 @@ function vNewPlan(){
     <label>von <input type="date" id="npV" value="${d.von}"></label><label>bis <input type="date" id="npB" value="${d.bis}"></label>
     <button class="pri" onclick="createPlan()">Anlegen</button>${S.plans.length?'<button onclick="ui.newPlan=false;render()">Abbrechen</button>':''}</div></div>`;
 }
+function vStats(plan){
+  const dates=planDates(plan),pc=planCounts(plan),schw=Number(S.settings.schwelle)||0;
+  const P=S.persons.filter(p=>p.aktiv||pc[p.id]);
+  if(!P.length)return '';
+  const vals=P.map(p=>pc[p.id]||0),total=vals.reduce((a,b)=>a+b,0),avg=total/P.length;
+  const mn=Math.min(...vals),mx=Math.max(...vals),spread=mx-mn;
+  const cap=dates.length*S.settings.dienste.reduce((s,d)=>s+slotsOf(d),0);
+  const f1=x=>x.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1});
+  const bd=spread<=1?['ok','✓ gleichmäßig']:spread===2?['mid','≈ fast gleichmäßig']:['bad','⚠ ungleichmäßig'];
+  const sorted=[...P].sort(ui.statSort==='name'?byName:(a,b)=>(pc[b.id]||0)-(pc[a.id]||0)||byName(a,b));
+  const rows=sorted.map(p=>{
+    const v=pc[p.id]||0,dev=v-avg,cls=Math.abs(dev)<=1?'ok':dev<0?'lo':'hi';
+    const av=dates.filter(d=>!absent(p.id,d)&&weight(p.id,d)<=schw).length;
+    return `<tr><td>${esc(p.name)}<div class="sub2">verfügbar ${av}/${dates.length}${p.aktiv?'':' · inaktiv'}</div></td><td class="c"><b>${v}</b></td><td class="c nw">${f1(total?v/total*100:0)} %</td><td class="bw"><div class="bar"><i class="sb-${cls}" style="width:${mx?Math.round(v/mx*100):0}%"></i></div></td></tr>`;
+  }).join('');
+  return `<aside class="stats card noprint"><details ${ui.statOpen?'open':''} ontoggle="ui.statOpen=this.open">
+    <summary><b>Verteilung im Plan</b> <span class="badge ${bd[0]}">${bd[1]}</span></summary>
+    <p class="hint" style="margin:8px 0">Einteilungen: <b>${total}</b> von ${cap} Plätzen · Ø <b>${f1(avg)}</b> pro Person · Spanne <b>${mn}–${mx}</b></p>
+    <div class="row" style="margin-bottom:6px"><select onchange="ui.statSort=this.value;render()"><option value="n" ${ui.statSort!=='name'?'selected':''}>nach Einteilungen</option><option value="name" ${ui.statSort==='name'?'selected':''}>nach Name</option></select></div>
+    <table><tr><th>Name</th><th class="c">Anz.</th><th class="c">Anteil</th><th></th></tr>${rows}</table>
+    <p class="hint" style="margin:8px 0 0;font-size:12px">Anteil = Prozent aller Einteilungen. Balken: grün = nah am Durchschnitt (±1), blau = deutlich darunter, orange = deutlich darüber. „verfügbar“ = Termine ohne Abwesenheit und ohne zu wichtige Aufgabe. Daran siehst du, warum jemand weniger hat.</p>
+  </details></aside>`;
+}
 function vPlan(){
   const plan=curPlan();
   if(!plan||ui.newPlan)return vNewPlan();
@@ -425,12 +542,17 @@ function vPlan(){
       <button class="x" onclick="delPlan()">Plan löschen</button>
     </div>
     ${skipped.length?`<p class="hint">Entfällt: ${skipped.map(s=>`${dayHead(s.date)} (${esc(s.why||'')}) <button class="lk" onclick="unskip('${s.date}')">wieder aktivieren</button>`).join(' · ')}</p>`:''}
-    <p class="hint">● in den Auswahllisten = hat an dem Tag nichts und ist noch nicht eingeteilt (steht oben, wer bisher am wenigsten Einsätze hat). Von Hand gewählte Einträge werden gesperrt (🔒). Rot hinterlegt = abwesend, gelb = zu wichtige Aufgabe an dem Tag, rote Schrift = doppelt eingeteilt.</p>
+    <p class="hint">Die automatische Einteilung gleicht am Ende aus, damit alle möglichst gleich oft dran sind (höchstens 1 Unterschied, soweit Abwesenheiten, Aufgaben und Dienste es zulassen). Links siehst du die Verteilung. ● in den Auswahllisten = hat an dem Tag nichts und ist noch nicht eingeteilt. Von Hand gewählte Einträge werden gesperrt (🔒). Rot hinterlegt = abwesend, gelb = zu wichtige Aufgabe an dem Tag, rote Schrift = doppelt eingeteilt.</p>
   </div>
-  <div class="card">
-    <div class="sh"><div><div class="t1">TECHNIK- &amp; ORDNUNGSPLAN</div><div class="t2">${esc(plan.name.toUpperCase())}</div></div><div class="stand">Stand: ${fmtS(plan.stand)}</div></div>
-    <div class="scroll"><table class="grid">${head}${body}${taskRow}${absRow}${freeRow}</table></div>
-    <div class="legend">${legend}</div>
+  <div class="planwrap">
+    ${vStats(plan)}
+    <div class="planmain">
+      <div class="card">
+        <div class="sh"><div><div class="t1">TECHNIK- &amp; ORDNUNGSPLAN</div><div class="t2">${esc(plan.name.toUpperCase())}</div></div><div class="stand">Stand: ${fmtS(plan.stand)}</div></div>
+        <div class="scroll"><table class="grid">${head}${body}${taskRow}${absRow}${freeRow}</table></div>
+        <div class="legend">${legend}</div>
+      </div>
+    </div>
   </div>
   ${W.warn.length?`<div class="card noprint"><h2>Zu prüfen (${W.warn.length})</h2><ul>${W.warn.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
   ${W.info.length?`<div class="card noprint"><h2>Hinweise</h2><ul>${W.info.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}`;
@@ -502,7 +624,7 @@ function parseAbwText(txt){
     if(f.length<2)continue;
     const von=parseDate(f[1]);if(!von)continue;
     let bis=f[2]?parseDate(f[2]):null;if(!bis||bis<von)bis=von;
-    let nm=f[0];const mm=nm.match(/.*:\s+(.+)$/);if(mm)nm=mm[1];   // WhatsApp-Präfix „[12:30, 08.10.2026] Absender: “ entfernen
+    let nm=f[0];const mm=nm.match(/.*:\s+(.+)$/);if(mm)nm=mm[1];
     nm=nm.trim();
     const pid=matchPerson(nm);
     out.push({on:!!pid,name:nm,pid,von,bis,note:(f.slice(3).join(' ')||'').trim()});
@@ -510,21 +632,26 @@ function parseAbwText(txt){
   return out;
 }
 function abwCheck(){
+  ui.abwIssues=null;
   const rows=parseAbwText($('abwTxt').value);
   if(!rows.length){alert('Keine gültigen Zeilen gefunden. Erwartet: Name | von | bis | Notiz (Datum z. B. 08.11.2026).');return;}
   ui.abwImp=rows;render();
 }
 function abwSet(i,k,v){ui.abwImp[i][k]=v;}
 function abwSetP(i,v){ui.abwImp[i].pid=v;ui.abwImp[i].on=!!v;render();}
-function abwApply(){
+async function abwApply(){
   let n=0,dup=0;
   ui.abwImp.filter(r=>r.on&&r.pid&&r.von).forEach(r=>{
     const bis=r.bis<r.von?r.von:r.bis;
     if(S.absences.some(a=>a.personId===r.pid&&a.von===r.von&&a.bis===bis)){dup++;return;}
     S.absences.push({id:uid(),personId:r.pid,von:r.von,bis,note:r.note,src:''});n++;
   });
-  ui.abwImp=null;save();render();
-  alert(n+' Abwesenheiten übernommen'+(dup?' ('+dup+' waren schon vorhanden).':'.'));
+  const nums=ui.abwIssues||[];
+  ui.abwImp=null;ui.abwIssues=null;save();render();
+  const msg=n+' Abwesenheiten übernommen'+(dup?' ('+dup+' waren schon vorhanden).':'.');
+  if(nums.length&&confirm(msg+'\n\nDie '+nums.length+' abgeholten Meldungen bei GitHub jetzt als erledigt schließen?')){
+    const ok=await ghClose(nums);alert(ok+' von '+nums.length+' Meldungen geschlossen.');
+  }else alert(msg);
 }
 function vAbwImp(){
   if(!ui.abwImp)return '';
@@ -537,10 +664,60 @@ function vAbwImp(){
   return `<h3>Gefunden (${ui.abwImp.length})</h3>
     <p class="hint">Bitte prüfen. Nicht zugeordnete Namen oben in der Spalte „Person“ auswählen.</p>
     <div class="scroll"><table><tr><th>Ja</th><th>Name in Meldung</th><th>Person</th><th>von</th><th>bis</th><th>Notiz</th></tr>${rows}</table></div>
-    <div class="row" style="margin-top:10px"><button class="pri" onclick="abwApply()">Übernehmen</button><button onclick="ui.abwImp=null;render()">Verwerfen</button></div>`;
+    <div class="row" style="margin-top:10px"><button class="pri" onclick="abwApply()">Übernehmen</button><button onclick="ui.abwImp=null;ui.abwIssues=null;render()">Verwerfen</button></div>`;
+}
+
+/* ---- GitHub-Anbindung ---- */
+function ghCfg(){try{return JSON.parse(localStorage.getItem('dp_gh')||'{}')||{};}catch(e){return {};}}
+function ghSet(k,v){
+  v=String(v||'').trim();
+  if(k==='repo')v=v.replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/+$/,'');
+  const c=ghCfg();c[k]=v;
+  try{localStorage.setItem('dp_gh',JSON.stringify(c));}catch(e){}
+  render();
+}
+function ghH(token){return {'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json','X-GitHub-Api-Version':'2022-11-28'};}
+async function ghFetch(){
+  const c=ghCfg();
+  if(!c.repo||!c.token){alert('Bitte zuerst Repository und Token eintragen.');return;}
+  try{
+    const r=await fetch('https://api.github.com/repos/'+c.repo+'/issues?state=open&per_page=100',{headers:ghH(c.token)});
+    if(!r.ok){
+      alert(r.status===401||r.status===403?'GitHub lehnt den Token ab (Status '+r.status+'). Ist er abgelaufen oder fehlt die Berechtigung „Issues: Read and write“?'
+        :r.status===404?'Repository nicht gefunden (Status 404). Stimmen Name und Token-Zugriff?'
+        :'GitHub meldet einen Fehler (Status '+r.status+').');
+      return;
+    }
+    const list=(await r.json()).filter(i=>!i.pull_request&&/^abwesenheit/i.test(i.title||''));
+    const rows=[],nums=[];
+    list.forEach(i=>{const p=parseAbwText(i.body||'');if(p.length){rows.push(...p);nums.push(i.number);}});
+    if(!rows.length){alert('Keine neuen Meldungen gefunden.');return;}
+    ui.abwImp=rows;ui.abwIssues=nums;render();
+  }catch(e){alert('Keine Verbindung zu GitHub.');}
+}
+async function ghClose(nums){
+  const c=ghCfg();let ok=0;
+  for(const n of nums){
+    try{
+      const r=await fetch('https://api.github.com/repos/'+c.repo+'/issues/'+n,{method:'PATCH',headers:ghH(c.token),body:JSON.stringify({state:'closed',state_reason:'completed'})});
+      if(r.ok)ok++;
+    }catch(e){}
+  }
+  return ok;
+}
+function vGh(){
+  const c=ghCfg(),on=!!(c.repo&&c.ftoken);
+  return `<div class="card"><h2>Meldungen über GitHub</h2>
+    <p class="hint">Das Formular legt jede Meldung in einem <b>privaten</b> GitHub-Repository ab. Du holst sie hier ab, prüfst sie wie gewohnt und übernimmst sie. Diese Einstellungen bleiben auf diesem Gerät und sind nicht in der Sicherung enthalten.</p>
+    <div class="row"><label>Repository <input value="${esc(c.repo||'')}" placeholder="benutzername/dienstplaner-daten" onchange="ghSet('repo',this.value)"></label>
+    <label>Token zum Abholen <input type="password" value="${esc(c.token||'')}" onchange="ghSet('token',this.value)"></label>
+    <label>Token fürs Formular <input type="password" value="${esc(c.ftoken||'')}" onchange="ghSet('ftoken',this.value)"></label></div>
+    <p class="hint">${on?'✓ Der Mitglieder-Link darunter enthält jetzt den Direktversand. Bitte neu kopieren und verteilen. Wer den Link hat, kann den Token auslesen.':'Direktversand im Mitglieder-Link ist aus. Zum Einschalten Repository und „Token fürs Formular“ eintragen.'}</p>
+    <div class="row"><button class="pri" onclick="ghFetch()">Meldungen abholen</button></div></div>`;
 }
 function makeFormLink(){
-  const s=S.settings,o={t:s.formTitel||'',n:s.formNamen?sortedPersons().filter(p=>p.aktiv).map(p=>p.name):[],w:(s.formTel||'').replace(/\D/g,''),m:(s.formMail||'').trim()};
+  const s=S.settings,c=ghCfg(),o={t:s.formTitel||'',n:s.formNamen?sortedPersons().filter(p=>p.aktiv).map(p=>p.name):[],w:(s.formTel||'').replace(/\D/g,''),m:(s.formMail||'').trim()};
+  if(c.repo&&c.ftoken)o.g={r:c.repo,k:c.ftoken};
   const bytes=new TextEncoder().encode(JSON.stringify(o));
   let bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));
   return location.href.split('#')[0]+'#f='+btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -552,7 +729,7 @@ function copyLink(){
 function vFormLink(){
   const s=S.settings,link=makeFormLink(),local=location.protocol==='file:';
   return `<div class="card"><h2>Formular für Mitglieder</h2>
-    <p class="hint">Mitglieder öffnen den Link, tragen ihre Abwesenheit ein und schicken dir die fertige Nachricht (WhatsApp, E-Mail …). Diese fügst du oben bei „Meldungen einfügen“ ein. Es wird nichts automatisch übertragen.</p>
+    <p class="hint">Mitglieder öffnen den Link, tragen ihre Abwesenheit ein und schicken dir die fertige Nachricht (WhatsApp, E-Mail …) oder senden sie direkt über GitHub. Nachrichten fügst du oben bei „Meldungen einfügen“ ein.</p>
     ${local?'<p class="hint">⚠ Du hast die Datei gerade lokal geöffnet. Der Link funktioniert für andere nur, wenn die Datei im Internet liegt und du sie dort öffnest, um den Link zu kopieren.</p>':''}
     <div class="row"><label>Titel <input value="${esc(s.formTitel)}" placeholder="z. B. Technikdienst" onchange="setSet('formTitel',this.value);render()"></label>
     <label>WhatsApp-Nummer <input value="${esc(s.formTel)}" placeholder="4917612345678" onchange="setSet('formTel',this.value);render()"></label>
@@ -574,6 +751,7 @@ function vAbw(){
     <textarea id="abwTxt" rows="5" style="width:100%"></textarea>
     <p><button class="pri" onclick="abwCheck()">Prüfen</button></p>
     ${vAbwImp()}</div>
+  ${vGh()}
   ${vFormLink()}
   <div class="card"><h2>Abwesenheitsliste</h2>
     <div class="scroll"><table><tr><th>Person</th><th>von</th><th>bis</th><th>Notiz</th><th></th></tr>${rows||'<tr><td colspan="5" class="mut">Noch keine Einträge.</td></tr>'}</table></div>
@@ -608,20 +786,32 @@ function fCopy(){
 }
 function fWa(){if(fNeed())window.open('https://wa.me/'+FORM.w+'?text='+encodeURIComponent(fMsg()),'_blank');}
 function fMail(){if(fNeed())location.href='mailto:'+(FORM.m||'')+'?subject='+encodeURIComponent('Abwesenheit'+(FORM.t?' – '+FORM.t:''))+'&body='+encodeURIComponent(fMsg());}
+async function fGh(){
+  if(!fNeed()||ui.fbusy)return;
+  const g=FORM.g;ui.fbusy=true;
+  const names=[...new Set(ui.fe.map(e=>clean(e.name)))].join(', ');
+  try{
+    const r=await fetch('https://api.github.com/repos/'+g.r+'/issues',{method:'POST',headers:ghH(g.k),body:JSON.stringify({title:('Abwesenheit: '+names).slice(0,200),body:fMsg()})});
+    if(r.status===201){ui.fe=[];ui.fok=true;}
+    else alert('Das Senden hat nicht geklappt (Status '+r.status+'). Bitte stattdessen „Nachricht senden“ nutzen und dem Planer Bescheid geben.');
+  }catch(e){alert('Keine Verbindung. Bitte später erneut versuchen oder „Nachricht senden“ nutzen.');}
+  ui.fbusy=false;render();
+}
 function vForm(){
-  const names=Array.isArray(FORM.n)?FORM.n:[],saved=ui.fname||'';
+  const names=Array.isArray(FORM.n)?FORM.n:[],saved=ui.fname||'',g=!!(FORM.g&&FORM.g.r&&FORM.g.k);
   const nameField=names.length
     ?`<select id="fN" onchange="$('fN2').style.display=this.value==='__other'?'':'none'"><option value="">– Name wählen –</option>${names.map(n=>`<option ${n===saved?'selected':''}>${esc(n)}</option>`).join('')}<option value="__other">Anderer Name …</option></select> <input id="fN2" placeholder="Name" style="display:none">`
     :`<input id="fN2" placeholder="Dein Name" value="${esc(saved)}">`;
   const list=ui.fe.map((e,i)=>`<tr><td>${esc(e.name)}</td><td>${fmtS(e.von)}${e.bis!==e.von?' – '+fmtS(e.bis):''}</td><td class="mut">${esc(e.note)}</td><td><button class="x" onclick="ui.fe.splice(${i},1);render()">✕</button></td></tr>`).join('');
-  return `<div class="card"><h2>Abwesenheit melden</h2>
-    <p class="hint">Trage ein, an welchen Tagen du nicht eingeteilt werden kannst. Du kannst mehrere Einträge sammeln. Danach schickst du die fertige Nachricht ab – sie wird nicht automatisch übertragen.</p>
+  return `${ui.fok&&!ui.fe.length?'<div class="card"><h2>✓ Gesendet</h2><p>Danke, deine Meldung ist angekommen. Du kannst weitere Tage eintragen oder das Fenster schließen.</p></div>':''}
+  <div class="card"><h2>Abwesenheit melden</h2>
+    <p class="hint">Trage ein, an welchen Tagen du nicht eingeteilt werden kannst. Du kannst mehrere Einträge sammeln. ${g?'Danach tippst du auf „Absenden“.':'Danach schickst du die fertige Nachricht ab – sie wird nicht automatisch übertragen.'}</p>
     <div class="row">${nameField}</div>
     <div class="row"><label>von <input type="date" id="fV"></label><label>bis (optional) <input type="date" id="fB"></label></div>
     <div class="row"><input id="fT" placeholder="Notiz (optional)" style="flex:1;min-width:200px"><button class="pri" onclick="fAdd()">Zur Liste</button></div></div>
   ${ui.fe.length?`<div class="card"><h2>Deine Einträge</h2>
     <table><tr><th>Name</th><th>Zeitraum</th><th>Notiz</th><th></th></tr>${list}</table>
-    <div class="row" style="margin-top:12px"><button class="pri" onclick="fShare()">Nachricht senden …</button>${FORM.w?'<button onclick="fWa()">WhatsApp</button>':''}${FORM.m?'<button onclick="fMail()">E-Mail</button>':''}<button onclick="fCopy()">Text kopieren</button></div></div>`:''}`;
+    <div class="row" style="margin-top:12px">${g?'<button class="pri" onclick="fGh()">Absenden</button>':''}<button class="${g?'':'pri'}" onclick="fShare()">Nachricht senden …</button>${FORM.w?'<button onclick="fWa()">WhatsApp</button>':''}${FORM.m?'<button onclick="fMail()">E-Mail</button>':''}<button onclick="fCopy()">Text kopieren</button></div></div>`:''}`;
 }
 
 /* ============ Personen ============ */
@@ -657,7 +847,7 @@ function vPers(){
     <p class="hint">Ein Name pro Zeile als „Vorname Nachname“. Für den PDF-Import braucht jeder Name Vor- und Nachnamen, denn im Programm stehen nur Initiale („A. Braun“).</p>
     <textarea id="newP" rows="5" cols="40"></textarea><br><br><button class="pri" onclick="addP()">Hinzufügen</button></div>
   <div class="card"><h2>Personen &amp; Präferenzen pro Dienst</h2>
-    <p class="hint"><b>kann nicht</b> = wird dort nie eingeteilt. <b>ungern</b> / <b>gern</b> = wird seltener bzw. häufiger eingeteilt, wenn mehrere in Frage kommen (Stärke unter Einstellungen). Wer an dem Tag nichts hat, kommt aber immer zuerst dran.</p>
+    <p class="hint"><b>kann nicht</b> = wird dort nie eingeteilt. <b>ungern</b> / <b>gern</b> = wird seltener bzw. häufiger eingeteilt, wenn mehrere in Frage kommen (Stärke unter Einstellungen). Die Gleichmäßigkeit der Einteilung hat aber Vorrang.</p>
     <div class="scroll"><table><tr><th>Name</th>${D.map(d=>`<th class="c" style="border-bottom:3px solid ${dBer(d).farbe}">${esc(d.name)}</th>`).join('')}<th class="c">Aktiv</th><th></th></tr>${rows||'<tr><td class="mut">Noch niemand eingetragen.</td></tr>'}</table></div></div>`;
 }
 
@@ -923,14 +1113,14 @@ function vEinst(){
     <p class="hint">Plätze = wie viele Personen pro Termin in der Zelle stehen. „Wechsel“ = die Personen wechseln in der Programmmitte (Ausdruck: Name / Name). Dienste mit den wenigsten geeigneten Personen werden bei der Einteilung zuerst besetzt.</p>
     <div class="scroll"><table><tr><th>Name</th><th>Bereich</th><th>Plätze</th><th class="c">Wechsel</th><th></th></tr>${dRows}</table></div><p><button onclick="addDienst()">+ Dienst</button></p></div>
   <div class="card"><h2>Aufgabenarten &amp; Wichtigkeit</h2>
-    <p class="hint">Gewicht = wie wichtig die Aufgabe ist. Wer an einem Tag zusammen mehr als die <b>Sperrschwelle</b> hat, wird dort nicht eingeteilt (Vorsitz 10 → gesperrt, Kurzteil 2 → darf Mikrofon). Wer gar nichts hat, kommt zuerst dran, danach die mit dem geringsten Gewicht. Beim PDF-Import gilt: Zuerst zählen die <b>Stichwörter</b> (erste passende Art von oben), sonst die <b>Dauer</b> („bis Min.“ – die kleinste passende Grenze), sonst „Sonstige Aufgabe“.</p>
+    <p class="hint">Gewicht = wie wichtig die Aufgabe ist. Wer an einem Tag zusammen mehr als die <b>Sperrschwelle</b> hat, wird dort nicht eingeteilt (Vorsitz 10 → gesperrt, Kurzteil 2 → darf Mikrofon). Bei der Einteilung zählt zuerst die Gleichmäßigkeit (alle möglichst gleich oft). Bei Gleichstand kommt dran, wer an dem Tag keine oder die kleinste Aufgabe hat. Beim PDF-Import gilt: Zuerst zählen die <b>Stichwörter</b> (erste passende Art von oben), sonst die <b>Dauer</b> („bis Min.“ – die kleinste passende Grenze), sonst „Sonstige Aufgabe“.</p>
     <div class="scroll"><table><tr><th>Name</th><th>Gewicht</th><th>Stichwörter</th><th>Dauer bis Min.</th><th></th></tr>${tRows}</table></div><p><button onclick="addType()">+ Aufgabenart</button></p></div>
   <div class="card"><h2>Allgemein</h2>
     <p><b>Versammlungstage:</b> ${[1,2,3,4,5,6,0].map(d=>`<label class="chk"><input type="checkbox" ${s.meetingDays.includes(d)?'checked':''} onchange="togDay(${d})"> ${WD[d]}</label>`).join('')}
     <span class="mut">(gilt für neue Pläne; bei bestehenden unter „Zeitraum → Übernehmen“)</span></p>
     <p><label>Tag der Zusammenkunft unter der Woche (für das Wochenprogramm-PDF): <select onchange="setSet('midweek',Number(this.value))">${[1,2,3,4,5,6].map(d=>`<option value="${d}" ${s.midweek===d?'selected':''}>${WDL[d]}</option>`).join('')}</select></label></p>
     <p><label>Sperrschwelle (Summe der Gewichte pro Tag): <input type="number" min="0" max="99" value="${s.schwelle}" style="width:70px" onchange="setSet('schwelle',Number(this.value))"></label></p>
-    <p><label>Einfluss der Präferenzen „gern/ungern“: <select onchange="setSet('prefStaerke',Number(this.value))">${[[0,'aus'],[1,'leicht'],[2,'stark']].map(([v,t])=>`<option value="${v}" ${Number(s.prefStaerke)===v?'selected':''}>${t}</option>`).join('')}</select></label></p>
+    <p><label>Einfluss der Präferenzen „gern/ungern“: <select onchange="setSet('prefStaerke',Number(this.value))">${[[0,'aus'],[1,'leicht (nur bei Gleichstand)'],[2,'stark (bis 2 Einteilungen Unterschied)']].map(([v,t])=>`<option value="${v}" ${Number(s.prefStaerke)===v?'selected':''}>${t}</option>`).join('')}</select></label></p>
     <p><label>Max. Einsätze pro Person und Plan (0 = unbegrenzt, wird nur wenn möglich eingehalten): <input type="number" min="0" max="99" value="${s.maxPro}" style="width:70px" onchange="setSet('maxPro',Number(this.value))"></label></p>
     <p>Legende unter dem Plan (eine Zeile pro Hinweis):<br><textarea rows="4" style="width:100%" onchange="setSet('legende',this.value)">${esc(s.legende)}</textarea></p></div>
   <div class="card"><h2>Datensicherung</h2>
@@ -942,7 +1132,7 @@ function vEinst(){
 
 /* ============ Steuerung ============ */
 const now=new Date();
-const ui={tab:'plan',planId:null,newPlan:false,month:now.getFullYear()+'-'+pad(now.getMonth()+1),year:now.getFullYear(),imp:null,abwImp:null,fe:[],fname:(()=>{try{return localStorage.getItem('dp_formname')||'';}catch(e){return '';}})()};
+const ui={tab:'plan',planId:null,newPlan:false,month:now.getFullYear()+'-'+pad(now.getMonth()+1),year:now.getFullYear(),imp:null,abwImp:null,abwIssues:null,fe:[],fok:false,fbusy:false,statSort:'n',statOpen:window.innerWidth>1000,fname:(()=>{try{return localStorage.getItem('dp_formname')||'';}catch(e){return '';}})()};
 function go(t){ui.tab=t;render();window.scrollTo(0,0);}
 function setMonth(v){if(v){ui.month=v;render();}}
 function render(){
@@ -969,134 +1159,6 @@ applyTheme();
 if(window.matchMedia)try{matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme);}catch(e){}
 makeIcon();
 if(!FORM)initPdf();
-render();
-</script>
- <script>
-/* ===== GitHub-Anbindung (Zusatz) ===== */
-function ghCfg(){try{return JSON.parse(localStorage.getItem('dp_gh')||'{}')||{};}catch(e){return {};}}
-function ghSet(k,v){
-  v=String(v||'').trim();
-  if(k==='repo')v=v.replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/+$/,'');
-  const c=ghCfg();c[k]=v;
-  try{localStorage.setItem('dp_gh',JSON.stringify(c));}catch(e){}
-  render();
-}
-function ghH(token){return {'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json','X-GitHub-Api-Version':'2022-11-28'};}
-
-/* Planer: Meldungen abholen */
-async function ghFetch(){
-  const c=ghCfg();
-  if(!c.repo||!c.token){alert('Bitte zuerst Repository und Token eintragen.');return;}
-  try{
-    const r=await fetch('https://api.github.com/repos/'+c.repo+'/issues?state=open&per_page=100',{headers:ghH(c.token)});
-    if(!r.ok){
-      alert(r.status===401||r.status===403?'GitHub lehnt den Token ab (Status '+r.status+'). Ist er abgelaufen oder fehlt die Berechtigung „Issues: Read and write“?'
-        :r.status===404?'Repository nicht gefunden (Status 404). Stimmen Name und Token-Zugriff?'
-        :'GitHub meldet einen Fehler (Status '+r.status+').');
-      return;
-    }
-    const list=(await r.json()).filter(i=>!i.pull_request&&/^abwesenheit/i.test(i.title||''));
-    const rows=[],nums=[];
-    list.forEach(i=>{const p=parseAbwText(i.body||'');if(p.length){rows.push(...p);nums.push(i.number);}});
-    if(!rows.length){alert('Keine neuen Meldungen gefunden.');return;}
-    ui.abwImp=rows;ui.abwIssues=nums;render();
-  }catch(e){alert('Keine Verbindung zu GitHub.');}
-}
-async function ghClose(nums){
-  const c=ghCfg();let ok=0;
-  for(const n of nums){
-    try{
-      const r=await fetch('https://api.github.com/repos/'+c.repo+'/issues/'+n,{method:'PATCH',headers:ghH(c.token),body:JSON.stringify({state:'closed',state_reason:'completed'})});
-      if(r.ok)ok++;
-    }catch(e){}
-  }
-  return ok;
-}
-function abwCheck(){
-  ui.abwIssues=null;
-  const rows=parseAbwText($('abwTxt').value);
-  if(!rows.length){alert('Keine gültigen Zeilen gefunden. Erwartet: Name | von | bis | Notiz (Datum z. B. 08.11.2026).');return;}
-  ui.abwImp=rows;render();
-}
-async function abwApply(){
-  let n=0,dup=0;
-  ui.abwImp.filter(r=>r.on&&r.pid&&r.von).forEach(r=>{
-    const bis=r.bis<r.von?r.von:r.bis;
-    if(S.absences.some(a=>a.personId===r.pid&&a.von===r.von&&a.bis===bis)){dup++;return;}
-    S.absences.push({id:uid(),personId:r.pid,von:r.von,bis,note:r.note,src:''});n++;
-  });
-  const nums=ui.abwIssues||[];
-  ui.abwImp=null;ui.abwIssues=null;save();render();
-  const msg=n+' Abwesenheiten übernommen'+(dup?' ('+dup+' waren schon vorhanden).':'.');
-  if(nums.length&&confirm(msg+'\n\nDie '+nums.length+' abgeholten Meldungen bei GitHub jetzt als erledigt schließen?')){
-    const ok=await ghClose(nums);alert(ok+' von '+nums.length+' Meldungen geschlossen.');
-  }else alert(msg);
-}
-function vGh(){
-  const c=ghCfg(),on=!!(c.repo&&c.ftoken);
-  return `<div class="card"><h2>Meldungen über GitHub</h2>
-    <p class="hint">Das Formular legt jede Meldung in einem <b>privaten</b> GitHub-Repository ab. Du holst sie hier ab, prüfst sie wie gewohnt und übernimmst sie. Diese Einstellungen bleiben auf diesem Gerät und sind nicht in der Sicherung enthalten.</p>
-    <div class="row"><label>Repository <input value="${esc(c.repo||'')}" placeholder="benutzername/dienstplaner-daten" onchange="ghSet('repo',this.value)"></label>
-    <label>Token zum Abholen <input type="password" value="${esc(c.token||'')}" onchange="ghSet('token',this.value)"></label>
-    <label>Token fürs Formular <input type="password" value="${esc(c.ftoken||'')}" onchange="ghSet('ftoken',this.value)"></label></div>
-    <p class="hint">${on?'✓ Der Mitglieder-Link darunter enthält jetzt den Direktversand. Bitte neu kopieren und verteilen. Wer den Link hat, kann den Token auslesen.':'Direktversand im Mitglieder-Link ist aus. Zum Einschalten Repository und „Token fürs Formular“ eintragen.'}</p>
-    <div class="row"><button class="pri" onclick="ghFetch()">Meldungen abholen</button></div></div>`;
-}
-function makeFormLink(){
-  const s=S.settings,c=ghCfg(),o={t:s.formTitel||'',n:s.formNamen?sortedPersons().filter(p=>p.aktiv).map(p=>p.name):[],w:(s.formTel||'').replace(/\D/g,''),m:(s.formMail||'').trim()};
-  if(c.repo&&c.ftoken)o.g={r:c.repo,k:c.ftoken};
-  const bytes=new TextEncoder().encode(JSON.stringify(o));
-  let bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));
-  return location.href.split('#')[0]+'#f='+btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-}
-function vAbw(){
-  const rows=[...S.absences].sort((a,b)=>a.von.localeCompare(b.von)).map(a=>`<tr><td>${esc(pname(a.personId))}</td><td>${fmt(a.von)}</td><td>${fmt(a.bis)}</td><td class="mut">${esc(a.note||'')}</td><td><button class="x" onclick="delAbw('${a.id}')">✕</button></td></tr>`).join('');
-  return `
-  <div class="card"><h2>Abwesenheit eintragen</h2>
-    <div class="row"><select id="aP">${personOpts('')}</select>
-      <label>von <input type="date" id="aV"></label><label>bis <input type="date" id="aB"></label>
-      <input id="aN" placeholder="Notiz (optional)"><button class="pri" onclick="addAbw()">Eintragen</button></div>
-    <p class="hint">Wer an einem Tag abwesend ist, wird dort nie automatisch eingeteilt. „bis“ leer lassen = nur ein Tag. „Auswärts“-Einträge aus dem Sonntagsprogramm kommen automatisch über den PDF-Import.</p></div>
-  <div class="card"><h2>Meldungen einfügen</h2>
-    <p class="hint">Eingegangene Nachrichten (WhatsApp, E-Mail) hier hineinkopieren. Erkannt werden Zeilen wie <b>Name | 08.11.2026 | 15.11.2026 | Notiz</b> (auch mit Semikolon oder Tabulator, z. B. aus einer Tabelle).</p>
-    <textarea id="abwTxt" rows="5" style="width:100%"></textarea>
-    <p><button class="pri" onclick="abwCheck()">Prüfen</button></p>
-    ${vAbwImp()}</div>
-  ${vGh()}
-  ${vFormLink()}
-  <div class="card"><h2>Abwesenheitsliste</h2>
-    <div class="scroll"><table><tr><th>Person</th><th>von</th><th>bis</th><th>Notiz</th><th></th></tr>${rows||'<tr><td colspan="5" class="mut">Noch keine Einträge.</td></tr>'}</table></div>
-    <p><button onclick="cleanAbw()">Vergangene Abwesenheiten löschen</button></p></div>`;
-}
-
-/* Formular für Mitglieder: Direktversand */
-async function fGh(){
-  if(!fNeed()||ui.fbusy)return;
-  const g=FORM.g;ui.fbusy=true;
-  const names=[...new Set(ui.fe.map(e=>clean(e.name)))].join(', ');
-  try{
-    const r=await fetch('https://api.github.com/repos/'+g.r+'/issues',{method:'POST',headers:ghH(g.k),body:JSON.stringify({title:('Abwesenheit: '+names).slice(0,200),body:fMsg()})});
-    if(r.status===201){ui.fe=[];ui.fok=true;}
-    else alert('Das Senden hat nicht geklappt (Status '+r.status+'). Bitte stattdessen „Nachricht senden“ nutzen und dem Planer Bescheid geben.');
-  }catch(e){alert('Keine Verbindung. Bitte später erneut versuchen oder „Nachricht senden“ nutzen.');}
-  ui.fbusy=false;render();
-}
-function vForm(){
-  const names=Array.isArray(FORM.n)?FORM.n:[],saved=ui.fname||'',g=!!(FORM.g&&FORM.g.r&&FORM.g.k);
-  const nameField=names.length
-    ?`<select id="fN" onchange="$('fN2').style.display=this.value==='__other'?'':'none'"><option value="">– Name wählen –</option>${names.map(n=>`<option ${n===saved?'selected':''}>${esc(n)}</option>`).join('')}<option value="__other">Anderer Name …</option></select> <input id="fN2" placeholder="Name" style="display:none">`
-    :`<input id="fN2" placeholder="Dein Name" value="${esc(saved)}">`;
-  const list=ui.fe.map((e,i)=>`<tr><td>${esc(e.name)}</td><td>${fmtS(e.von)}${e.bis!==e.von?' – '+fmtS(e.bis):''}</td><td class="mut">${esc(e.note)}</td><td><button class="x" onclick="ui.fe.splice(${i},1);render()">✕</button></td></tr>`).join('');
-  return `${ui.fok&&!ui.fe.length?'<div class="card"><h2>✓ Gesendet</h2><p>Danke, deine Meldung ist angekommen. Du kannst weitere Tage eintragen oder das Fenster schließen.</p></div>':''}
-  <div class="card"><h2>Abwesenheit melden</h2>
-    <p class="hint">Trage ein, an welchen Tagen du nicht eingeteilt werden kannst. Du kannst mehrere Einträge sammeln. ${g?'Danach tippst du auf „Absenden“.':'Danach schickst du die fertige Nachricht ab – sie wird nicht automatisch übertragen.'}</p>
-    <div class="row">${nameField}</div>
-    <div class="row"><label>von <input type="date" id="fV"></label><label>bis (optional) <input type="date" id="fB"></label></div>
-    <div class="row"><input id="fT" placeholder="Notiz (optional)" style="flex:1;min-width:200px"><button class="pri" onclick="fAdd()">Zur Liste</button></div></div>
-  ${ui.fe.length?`<div class="card"><h2>Deine Einträge</h2>
-    <table><tr><th>Name</th><th>Zeitraum</th><th>Notiz</th><th></th></tr>${list}</table>
-    <div class="row" style="margin-top:12px">${g?'<button class="pri" onclick="fGh()">Absenden</button>':''}<button class="${g?'':'pri'}" onclick="fShare()">Nachricht senden …</button>${FORM.w?'<button onclick="fWa()">WhatsApp</button>':''}${FORM.m?'<button onclick="fMail()">E-Mail</button>':''}<button onclick="fCopy()">Text kopieren</button></div></div>`:''}`;
-}
 render();
 </script>
 </body>
